@@ -31,6 +31,7 @@ query <- "select
 	permit_,
 	units,
 	units_sfh,
+	coalesce(units, 0) + coalesce(units_sfh, 0) AS total_dwelling_units,
 	issue_date
 FROM permits
 WHERE _permit_type = 'PERMIT - NEW CONSTRUCTION'
@@ -53,7 +54,7 @@ yearly_data <- permits %>%
     year = year(issue_date)
   ) %>%
   group_by(year) %>%
-  summarise(total_dwelling_units = sum(units, na.rm = TRUE), .groups = 'drop') %>%
+  summarise(total_dwelling_units = sum(units, na.rm = TRUE) + sum(units_sfh, na.rm = TRUE), .groups = 'drop') %>%
   arrange(year)
 ```
 
@@ -68,6 +69,68 @@ ggplot(yearly_data, aes(x = year, y = total_dwelling_units)) +
        y = "Number of Dwelling Units") +
   theme_minimal() +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+## Rather, show data by unit count
+Create buckets of 1 unit permits, 2-9 unit permits, 10-49 unit permits, and 50 and greater unit permits.
+```{r}
+# Reprocess the permits data frame with year and unit count buckets
+permits_bucketed <- permits %>%
+  mutate(
+    year = year(as.Date(issue_date)),
+    unit_bucket = case_when(
+      total_dwelling_units == 1 ~ "1 unit",
+      total_dwelling_units >= 2 & total_dwelling_units <= 9 ~ "2-9 units",
+      total_dwelling_units >= 10 & total_dwelling_units <= 49 ~ "10-49 units",
+      total_dwelling_units >= 50 ~ "50+ units",
+      TRUE ~ "Other/Unknown"  # handles NA or unexpected values
+    )
+  ) %>%
+  # Convert unit_bucket to factor with desired order
+  mutate(unit_bucket = factor(unit_bucket, 
+                             levels = c("1 unit", "2-9 units", "10-49 units", "50+ units", "Other/Unknown")))
+```
+
+## Summarize the data
+```{r}
+# Summarize by year and unit bucket
+yearly_summary <- permits_bucketed %>%
+  group_by(year, unit_bucket) %>%
+  summarise(
+    permit_count = n(),
+    total_units = sum(total_dwelling_units, na.rm = TRUE),
+    .groups = 'drop'
+  ) %>%
+  filter(!is.na(year))  # remove any records with invalid dates
+```
+
+## Make a new chart that counts units
+```{r}
+# If you want to see total dwelling units instead of permit counts
+ggplot(yearly_summary, aes(x = year, y = total_units, fill = unit_bucket)) +
+  geom_col() +
+  labs(title = "Total Dwelling Units by Year and Permit Size",
+       subtitle = "Chicago New Construction Permits: January 2019 - June 2025",
+       x = "Year",
+       y = "Total Dwelling Units",
+       fill = "Unit Count") +
+  theme_minimal() +
+  scale_fill_brewer(type = "qual", palette = "Set2")
+```
+
+
+## Make a new chart that counts permits, not units
+```{r}
+# Create a stacked bar chart showing permit counts by unit bucket and year
+ggplot(yearly_summary, aes(x = year, y = permit_count, fill = unit_bucket)) +
+  geom_col() +
+  labs(title = "Building Permits by Year and Unit Count",
+       subtitle = "Chicago New Construction Permits: 2020-2025",
+       x = "Year",
+       y = "Number of Permits",
+       fill = "Unit Count") +
+  theme_minimal() +
+  scale_fill_brewer(type = "qual", palette = "Set2")
 ```
 
 
