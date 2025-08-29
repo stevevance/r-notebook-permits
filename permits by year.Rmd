@@ -1,0 +1,79 @@
+---
+title: "New units permitted in Chicago by year"
+output: html_notebook
+---
+
+This is an [R Markdown](http://rmarkdown.rstudio.com) Notebook. When you execute code within the notebook, the results appear beneath the code. 
+
+Try executing this chunk by clicking the *Run* button within the chunk or by placing your cursor inside it and pressing *Cmd+Shift+Enter*. 
+
+## Add the libraries
+```{r}
+install.packages('dplyr')
+library(RPostgreSQL)  # or library(RPostgres) for newer interface
+library(DBI)
+library(lubridate)
+library(ggplot2)
+library(dplyr)
+```
+
+
+## Set up the Postgres database connection
+This requires using environmental variables.
+```{r}
+con <- dbConnect(RPostgres::Postgres(), dbname = db, host=host_db, port=db_port, user=db_user, password=db_password)
+```
+
+
+## Write the query
+```{r}
+query <- "select
+	permit_,
+	units,
+	units_sfh,
+	issue_date
+FROM permits
+WHERE _permit_type = 'PERMIT - NEW CONSTRUCTION'
+AND issue_date between '2019-01-01' AND '2025-06-30'
+AND (units > 0 or units_sfh > 0)"
+```
+
+## Run the query and save the data
+`permits` is now the data frame
+```{r}
+permits <- dbGetQuery(con, query)
+```
+
+## Convert the data to yearly
+`mutate` the permits data frame into one that summarizes the data by year.
+```{r}
+yearly_data <- permits %>%
+  mutate(
+    issue_date = as.Date(issue_date),
+    year = year(issue_date)
+  ) %>%
+  group_by(year) %>%
+  summarise(total_dwelling_units = sum(units, na.rm = TRUE), .groups = 'drop') %>%
+  arrange(year)
+```
+
+
+## Make a chart
+```{r}
+ggplot(yearly_data, aes(x = year, y = total_dwelling_units)) +
+  geom_col(fill = "steelblue", alpha = 0.8) +
+  labs(title = "Dwelling Units Permitted in New Construction by Year",
+       subtitle = "Chicago Building Permits: Jan 2019 - Jun 2025",
+       x = "Year",
+       y = "Number of Dwelling Units") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+
+Add a new chunk by clicking the *Insert Chunk* button on the toolbar or by pressing *Cmd+Option+I*.
+
+When you save the notebook, an HTML file containing the code and output will be saved alongside it (click the *Preview* button or press *Cmd+Shift+K* to preview the HTML file). 
+
+The preview shows you a rendered HTML copy of the contents of the editor. Consequently, unlike *Knit*, *Preview* does not run any R code chunks. Instead, the output of the chunk when it was last run in the editor is displayed.
+
